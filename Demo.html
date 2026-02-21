@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Slowroads Style Infinite</title>
+<style>
+body { margin:0; overflow:hidden; background:#000; }
+#ui {
+  position:absolute;
+  bottom:20px;
+  width:100%;
+  text-align:center;
+}
+button {
+  font-size:18px;
+  padding:12px 20px;
+  margin:8px;
+  border-radius:12px;
+  border:none;
+}
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <button id="left">◀</button>
+  <button id="gas">▲</button>
+  <button id="brake">▼</button>
+  <button id="right">▶</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+
+<script>
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xd7a86e, 30, 220);
+
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// Lighting
+scene.add(new THREE.AmbientLight(0xffffff,0.4));
+const sun = new THREE.DirectionalLight(0xffffff,1);
+sun.position.set(20,40,20);
+scene.add(sun);
+
+// Ground
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(1000,1000),
+  new THREE.MeshLambertMaterial({color:0xc79c5e})
+);
+ground.rotation.x=-Math.PI/2;
+scene.add(ground);
+
+// Car
+const car = new THREE.Group();
+const body = new THREE.Mesh(
+  new THREE.BoxGeometry(2,1,4),
+  new THREE.MeshLambertMaterial({color:0xffffff})
+);
+body.position.y=0.5;
+car.add(body);
+scene.add(car);
+
+// Controls
+let controls={left:false,right:false,gas:false,brake:false};
+function bind(id,key){
+  const b=document.getElementById(id);
+  b.ontouchstart=()=>controls[key]=true;
+  b.ontouchend=()=>controls[key]=false;
+}
+bind("left","left");
+bind("right","right");
+bind("gas","gas");
+bind("brake","brake");
+
+// Physics
+let speed=0;
+let maxSpeed=0.8;
+let acceleration=0.02;
+let friction=0.01;
+let steering=0;
+let heading=0;
+
+// Road generation
+let roadSegments=[];
+let segmentLength=10;
+let roadWidth=8;
+let visibleSegments=40;
+
+function createSegment(z,curve){
+  const geo=new THREE.PlaneGeometry(roadWidth,segmentLength);
+  const mat=new THREE.MeshLambertMaterial({color:0x333333});
+  const mesh=new THREE.Mesh(geo,mat);
+  mesh.rotation.x=-Math.PI/2;
+  mesh.position.z=z;
+  mesh.position.y=0.01;
+  mesh.userData.curve=curve;
+  scene.add(mesh);
+  roadSegments.push(mesh);
+}
+
+let patternIndex=0;
+let pattern=[
+  {len:20,curve:0},
+  {len:40,curve:0.01},
+  {len:30,curve:-0.015},
+  {len:20,curve:0}
+];
+
+let currentPatternStep=0;
+let currentPatternCount=0;
+let totalZ=0;
+
+function generateInitial(){
+  for(let i=0;i<visibleSegments;i++){
+    generateNext();
+  }
+}
+
+function generateNext(){
+  let step=pattern[currentPatternStep];
+  createSegment(totalZ,step.curve);
+  totalZ+=segmentLength;
+
+  currentPatternCount++;
+  if(currentPatternCount>=step.len){
+    currentPatternCount=0;
+    currentPatternStep=(currentPatternStep+1)%pattern.length;
+  }
+}
+
+generateInitial();
+
+function updateRoad(){
+  for(let i=0;i<roadSegments.length;i++){
+    let seg=roadSegments[i];
+    seg.position.z+=speed*5;
+
+    seg.position.x+=seg.userData.curve*seg.position.z*0.01;
+
+    if(seg.position.z>20){
+      scene.remove(seg);
+      roadSegments.splice(i,1);
+      generateNext();
+      i--;
+    }
+  }
+}
+
+function updateCar(){
+  if(controls.gas) speed=Math.min(maxSpeed,speed+acceleration);
+  else speed=Math.max(0,speed-friction);
+
+  if(controls.brake) speed=Math.max(0,speed-acceleration*2);
+
+  if(controls.left) steering+=0.002;
+  if(controls.right) steering-=0.002;
+
+  steering*=0.9; // steering damping
+
+  heading+=steering*speed*50;
+
+  car.position.x+=Math.sin(heading)*speed*5;
+  car.position.z-=speed*5;
+
+  car.rotation.y=heading;
+
+  // camera smooth follow
+  let camTarget=new THREE.Vector3(
+    car.position.x,
+    4,
+    car.position.z+10
+  );
+
+  camera.position.lerp(camTarget,0.1);
+  camera.lookAt(car.position);
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+
+  updateCar();
+  updateRoad();
+
+  renderer.render(scene,camera);
+}
+
+animate();
+
+window.addEventListener("resize",()=>{
+  camera.aspect=window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth,window.innerHeight);
+});
+</script>
+
+</body>
+</html>
